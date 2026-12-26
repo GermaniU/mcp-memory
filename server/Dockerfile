@@ -9,6 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     # Dentro del contenedor hay que escuchar en todas las interfaces para que
     # el port mapping funcione; publica el puerto solo en 127.0.0.1 del host.
+    # Fuera de loopback el server exige MCP_AUTH_TOKEN (minimo 32 caracteres): pasalo con
+    # `docker run -e MCP_AUTH_TOKEN ...` o --env-file, o el contenedor sale con exit 1.
+    # GET /health queda sin bearer (solo estado y un booleano de la base) para el HEALTHCHECK.
     MCP_HOST=0.0.0.0 \
     DB_PATH=/data/memory.db
 

@@ -67,6 +67,26 @@ Si tu cliente acepta un `command` + `args`, configura `uvx` con los argumentos d
 
 Arranca el server (`mcp-memory`, o `docker run` — ver [`INSTALL.md`](INSTALL.md)) y apunta tu cliente a `http://localhost:8765/mcp`.
 
+### Autenticación (bearer)
+
+Si el server corre con `MCP_AUTH_TOKEN` (obligatorio cuando `MCP_HOST` no es loopback, p. ej. una Mac que lo consume por la tailnet), todo cliente HTTP debe enviar `Authorization: Bearer <token>`; sin él recibe `401`. Para generar el token y configurar el server, ver el [README](../README.md#-autenticación-bearer). **Nunca pegues el valor del token en la config del cliente**: referencia una variable de entorno (`MCP_MEMORY_TOKEN` en los ejemplos) definida en el entorno del cliente.
+
+```json
+{
+  "mcpServers": {
+    "mcp-memory": {
+      "type": "http",
+      "url": "http://mcp-host.example:8765/mcp",
+      "headers": { "Authorization": "Bearer ${MCP_MEMORY_TOKEN}" }
+    }
+  }
+}
+```
+
+Claude Code (`.mcp.json`) expande `${VAR}` en `url` y `headers`. Hermes usa `${env:MCP_MEMORY_TOKEN}` dentro de `headers` y lee la variable del `.env` del perfil. Con `claude mcp add --header`, usa comillas simples para que el shell no expanda la variable y confirma con `claude mcp get mcp-memory` que no quedó el token literal en `~/.claude.json`.
+
+En stdio no hay token: el cliente lanza el proceso y no se abre ningún puerto.
+
 ## Claude Code
 
 Regístralo con el CLI (scope `user` = disponible en todos tus proyectos):

@@ -2,6 +2,7 @@
 
 Ejercita las 7 tools en orden: save -> search -> list -> recent -> update -> stats -> delete.
 Requiere: servidor en http://localhost:8765/mcp (SQLite local, sin servicios externos).
+Si el server tiene bearer, exporta MCP_AUTH_TOKEN con el mismo valor antes de correrlo.
 
 Uso:
     .venv/bin/python scripts/smoke_e2e.py
@@ -10,6 +11,7 @@ Uso:
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 import anyio
@@ -36,7 +38,7 @@ async def main() -> int:
         if not cond:
             failures.append(name)
 
-    async with Client(URL) as c:
+    async with Client(URL, auth=os.environ.get("MCP_AUTH_TOKEN") or None) as c:
         tools = await c.list_tools()
         names = sorted(t.name for t in tools)
         print(f"tools expuestas ({len(names)}): {', '.join(names)}")

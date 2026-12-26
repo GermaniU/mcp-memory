@@ -1,6 +1,7 @@
 import os
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +16,11 @@ class Settings(BaseSettings):
 
     mcp_host: str = "127.0.0.1"
     mcp_port: int = 8765
+
+    # Bearer del transporte HTTP (MCP_AUTH_TOKEN, mínimo 32 caracteres). Obligatorio
+    # si MCP_HOST no es loopback: sin él el server no arranca. SecretStr evita que el
+    # valor salga en repr/logs. Vacío = sin auth, solo aceptable en loopback.
+    mcp_auth_token: SecretStr = SecretStr("")
 
     default_namespace: str = "default"
 

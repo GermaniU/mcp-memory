@@ -20,6 +20,22 @@ async def test_run_diagnostics_success_memory_sentinel(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_run_diagnostics_never_prints_the_auth_token(tmp_path, monkeypatch, capsys):
+    import secrets
+
+    token = secrets.token_urlsafe(32)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DB_PATH", ":memory:")
+    monkeypatch.setenv("MCP_AUTH_TOKEN", token)
+
+    await run_diagnostics()
+
+    out = capsys.readouterr().out
+    assert token not in out
+    assert "MCP_AUTH_TOKEN:     definido" in out
+
+
+@pytest.mark.asyncio
 async def test_run_diagnostics_success_fresh_db_path(tmp_path, monkeypatch):
     """`check` crea el directorio padre pero NO el archivo .db — eso lo hace
     ensure_schema() en el arranque real del server, no el diagnóstico."""

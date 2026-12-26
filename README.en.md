@@ -70,6 +70,41 @@ No prerequisites: nothing to spin up, nothing to download. On startup the server
 
 MCP endpoint: `http://localhost:8765/mcp`. Paste it into your client's config (see [`docs/CLIENTS.md`](docs/CLIENTS.md) — Claude Code, OpenCode, Cursor, Continue).
 
+#### 🔐 Authentication (bearer)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `MCP_HOST` | `127.0.0.1` | Interface the HTTP mode listens on. |
+| `MCP_AUTH_TOKEN` | _empty_ | Bearer required on every HTTP route (at least 32 characters). |
+
+- **On loopback** (`127.0.0.1`, `::1`, `localhost`) the token is optional: without it the server starts with a warning and **no authentication** (any process on your machine can call it).
+- **Off loopback** (`0.0.0.0`, a LAN or tailnet IP, a hostname) the token is **mandatory**: without `MCP_AUTH_TOKEN` the process exits with code 1 and opens neither the database nor the port. A token shorter than 32 characters also aborts, on any host.
+- With a token set, every route answers `401` without a valid `Authorization: Bearer <token>` (`/mcp`, unknown paths, other methods). The only exception is `GET /health`, which returns just `{"status","db"}` and never any memory data (used by the Docker `HEALTHCHECK` and monitors). The comparison is constant-time.
+- stdio opens no port and uses no token.
+
+Generate a token and keep it outside the repo, in a `600` file (for example a systemd `EnvironmentFile`, or the `.env` next to the server):
+
+```bash
+umask 077
+printf 'MCP_AUTH_TOKEN=%s\n' "$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" > ~/.config/mcp-memory.env
+```
+
+On the client side, reference the token through an environment variable; never paste it into the config file. Claude Code `.mcp.json` example (it expands `${VAR}` in `url` and `headers`):
+
+```json
+{
+  "mcpServers": {
+    "mcp-memory": {
+      "type": "http",
+      "url": "http://localhost:8765/mcp",
+      "headers": { "Authorization": "Bearer ${MCP_MEMORY_TOKEN}" }
+    }
+  }
+}
+```
+
+Export the same value as `MCP_MEMORY_TOKEN` in the client's environment. In Hermes the header goes in `mcp_servers.<name>.headers` as `Authorization: "Bearer ${env:MCP_MEMORY_TOKEN}"`. With `claude mcp add --header`, use single quotes so the shell does not expand the variable, and check with `claude mcp get mcp-memory` that the literal token was not stored. More examples in [`docs/CLIENTS.md`](docs/CLIENTS.md#autenticación-bearer).
+
 > `mcp-memory --stdio` (or `MCP_TRANSPORT=stdio`) starts stdio mode from a local install.
 
 ### 🔍 Diagnostics & Health Check
@@ -122,7 +157,7 @@ MCP Memory is deliberately small. It does **one thing well: lexical memory for p
 - ❌ **Not multi-tenant.** One person, one machine, one memory (namespaces separate contexts).
 - ❌ **No built-in UI.** Manage it from your agent or via curl/MCP.
 - ❌ **No cross-machine sync.** Manual backup (copy the `.db` file) if you want to move data.
-- ❌ **No auth.** In HTTP mode it listens on `localhost` only, with CORS closed (in stdio mode it opens no port). If you expose it to the internet, put an auth proxy in front. See [`SECURITY.md`](SECURITY.md).
+- ❌ **No users or permissions.** A single shared bearer (`MCP_AUTH_TOKEN`), no roles or per-namespace ACLs. In HTTP mode it listens on `127.0.0.1` by default with CORS closed; off loopback it requires the bearer (stdio opens no port). If you expose it to the internet, also put TLS in front via a proxy. See [`SECURITY.md`](SECURITY.md).
 
 If you need something from the NO list, open an [issue](https://github.com/GermaniU/mcp-memory/issues) with a real (not speculative) use case — we add things on demand, not on speculation.
 
@@ -167,10 +202,13 @@ Ready-to-use JSON snippets in [`examples/`](examples/).
 
 ## 🧪 Smoke test with curl
 
-To validate the stack without needing an MCP client:
+To validate the stack without needing an MCP client. Define the auth arguments first (with bearer enabled, use the token you exported in your shell as `MCP_AUTH_TOKEN`; without bearer, an empty array):
 
 ```bash
+AUTH=(-H "Authorization: Bearer ${MCP_AUTH_TOKEN}")   # no bearer: AUTH=()
+
 SESSION=$(curl -sS -D - -o /dev/null -X POST http://localhost:8765/mcp \
+  "${AUTH[@]}" \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -H 'MCP-Protocol-Version: 2025-06-18' \
@@ -178,6 +216,7 @@ SESSION=$(curl -sS -D - -o /dev/null -X POST http://localhost:8765/mcp \
   | tr -d '\r' | awk '/^mcp-session-id:/{print $2}')
 
 curl -sS -X POST http://localhost:8765/mcp \
+  "${AUTH[@]}" \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -H 'MCP-Protocol-Version: 2025-06-18' \
@@ -185,6 +224,7 @@ curl -sS -X POST http://localhost:8765/mcp \
   -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
 
 curl -sS -X POST http://localhost:8765/mcp \
+  "${AUTH[@]}" \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -H 'MCP-Protocol-Version: 2025-06-18' \

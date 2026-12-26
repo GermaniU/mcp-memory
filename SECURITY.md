@@ -14,7 +14,7 @@ Este documento explica qué protege `mcp-memory`, qué **no** protege y cómo re
 
 | Riesgo | Cómo se mitiga |
 |---|---|
-| Otro equipo de tu red lee o borra tus memorias | Por defecto escucha solo en `127.0.0.1` (`MCP_HOST`). |
+| Otro equipo de tu red lee o borra tus memorias | Escucha solo en `127.0.0.1` por defecto (`MCP_HOST`). Fuera de loopback, `MCP_AUTH_TOKEN` (bearer, mínimo 32 caracteres) es obligatorio: sin él el server no arranca (exit 1). Toda ruta responde `401` sin el bearer, salvo `GET /health` (solo estado y un booleano de la base, sin datos de memorias). La comparación usa `hmac.compare_digest` y el token no se imprime en logs ni diagnósticos. Tests: `tests/unit/test_http_auth.py`. |
 | **Una página web que visitas lee, exporta o borra tus memorias** con `fetch("http://127.0.0.1:8765/mcp")` | **CORS cerrado por defecto.** Sin `MCP_CORS_ORIGINS`, el navegador no deja que ninguna web lea las respuestas. Si lo activas, solo se permiten los orígenes exactos que listes. Hay un test de regresión (`tests/unit/test_http_security.py`). |
 | Inyección SQL / FTS5 desde una query | Todas las consultas usan parámetros y el `MATCH` de FTS5 se construye escapando cada token. |
 | El contenedor compromete el host | La imagen Docker corre como usuario sin privilegios (`uid 10001`) y solo escribe en `/data`. |
@@ -23,7 +23,7 @@ Este documento explica qué protege `mcp-memory`, qué **no** protege y cómo re
 ### Lo que NO protege
 
 - **Otros procesos de tu propio usuario.** Cualquier programa que corra en tu máquina puede llamar al endpoint local. Si eso te preocupa, ejecuta el server en un usuario o contenedor aparte.
-- **La exposición a internet.** Si cambias `MCP_HOST` a `0.0.0.0` o publicas el puerto en todas las interfaces, **cualquiera** que llegue al puerto puede leer y borrar todo. Pon delante un proxy con autenticación y TLS.
+- **La exposición a internet.** El bearer protege el acceso, pero el transporte es HTTP plano: dentro de una VPN o tailnet va cifrado por el túnel, y en internet abierto necesitas además TLS con un proxy delante. Un solo token compartido da acceso total (sin scopes ni rotación de doble token): rotar = cambiar servidor y clientes a la vez. Sin `MCP_AUTH_TOKEN` en loopback no hay autenticación y cualquier proceso local puede llamar al endpoint.
 - **Los datos en reposo.** El archivo SQLite no está cifrado. Protégelo con los permisos de tu sistema o con cifrado de disco.
 - **El contenido que guardas.** Una memoria puede contener instrucciones dirigidas al agente (prompt injection). Trátalas como entrada no confiable, igual que cualquier texto externo.
 - **`MCP_CORS_ORIGINS=*`.** Es técnicamente posible, pero equivale a abrir tus memorias a cualquier web que visites. **No lo uses.**
@@ -34,7 +34,8 @@ Este documento explica qué protege `mcp-memory`, qué **no** protege y cómo re
 
 | Ajuste | Recomendación |
 |---|---|
-| `MCP_HOST` | `127.0.0.1` (default). En Docker usa `-p 127.0.0.1:8765:8765`. |
+| `MCP_HOST` | `127.0.0.1` (default). En Docker usa `-p 127.0.0.1:8765:8765`. Cualquier otro valor exige `MCP_AUTH_TOKEN`. |
+| `MCP_AUTH_TOKEN` | Mínimo 32 caracteres, generado con `secrets.token_urlsafe(32)`, en un archivo `600` (`EnvironmentFile`) fuera de git. En los clientes, vía variable de entorno (`${VAR}`), nunca literal en la config. |
 | `MCP_CORS_ORIGINS` | Vacío (default). Solo lístalo si tienes un cliente **web** propio, con los orígenes exactos. |
 | `DB_PATH` | Un directorio solo accesible por tu usuario (`chmod 700 ~/.agent-memory`). |
 

@@ -8,7 +8,7 @@
 server/src/mcp_memory/
 ├── server.py                 # composition root: wiring FastMCP + dependencias
 ├── shared/                   # solo lo verdaderamente compartido
-│   ├── config.py             # pydantic-settings, .env (DB_PATH, MCP_HOST/PORT, DEFAULT_NAMESPACE)
+│   ├── config.py             # pydantic-settings, .env (DB_PATH, MCP_HOST/PORT, MCP_AUTH_TOKEN, DEFAULT_NAMESPACE)
 │   ├── store.py               # SqliteFtsStore (aiosqlite + SQLite FTS5)
 │   └── types.py               # Memory + Protocol (MemoryStore)
 └── tools/                    # 1 carpeta = 1 slice MCP
@@ -90,7 +90,7 @@ Memory {
 
 - **Búsqueda semántica.** BM25/FTS5 es léxico — matchea términos, no significado. Si el caso de uso real lo exige (paráfrasis sin overlap de vocabulario), se evaluará un backend de embeddings como opción configurable, no como default.
 - **Multi-usuario / multi-tenant**: el repo asume "una persona, una máquina". Aislamiento entre proyectos = namespaces.
-- **Auth/ACL**: escucha en `127.0.0.1` por defecto. Puedes sobreescribir con la variable `MCP_HOST` si necesitas exponerlo en red, pero en ese caso eres responsable de poner un proxy con auth delante. Además, el CORS está cerrado por defecto (`MCP_CORS_ORIGINS` vacío), para que ninguna página web abierta en el navegador pueda leer o borrar memorias vía `fetch` a localhost. Ver [`SECURITY.md`](../SECURITY.md).
+- **Auth/ACL**: sin ACL ni usuarios (un único bearer compartido). El modo HTTP escucha en `127.0.0.1` por defecto y exige `Authorization: Bearer` en toda ruta (`MCP_AUTH_TOKEN`, mínimo 32 caracteres, comparación con `hmac.compare_digest`); la excepción es `GET /health`, que no devuelve datos de memorias. Si `MCP_HOST` no es loopback y falta el token, el proceso sale con código 1 antes de abrir la base. En loopback sin token arranca con una advertencia y sin auth. stdio no abre puerto y no usa token. El CORS está cerrado por defecto (`MCP_CORS_ORIGINS` vacío), para que ninguna página web abierta en el navegador pueda leer o borrar memorias vía `fetch` a localhost. Ver [`SECURITY.md`](../SECURITY.md).
 - **Soporte multimodal** (imágenes, PDF como blobs).
 - **Sync entre máquinas**. El archivo SQLite es autocontenido — copiarlo (o `sqlite3 .backup`) es suficiente para 99% de casos.
 
