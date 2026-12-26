@@ -49,8 +49,9 @@ Todas opcionales — hay defaults sensatos para uso local. Configúralas con `ex
 |---------------------|--------------------------------|-------------|
 | `DB_PATH`           | `~/.agent-memory/memory.db`   | Ruta del archivo SQLite. `~` se expande. Usa `:memory:` para una instancia efímera (se pierde todo al cerrar el proceso — solo para pruebas). |
 | `MCP_TRANSPORT`     | `http`                         | `http` o `stdio`. Los flags `--stdio`/`--http` del CLI tienen prioridad. |
-| `MCP_HOST`          | `127.0.0.1`                    | Host donde escucha el server MCP (solo HTTP). |
+| `MCP_HOST`          | `127.0.0.1`                    | Host donde escucha el server MCP (solo HTTP). Fuera de loopback (`0.0.0.0`, IP de LAN o tailnet) exige `MCP_AUTH_TOKEN`: sin él el server no arranca. |
 | `MCP_PORT`          | `8765`                         | Puerto del server MCP (solo HTTP). |
+| `MCP_AUTH_TOKEN`    | _vacío_                        | Bearer del modo HTTP, mínimo 32 caracteres. Obligatorio si `MCP_HOST` no es loopback; en loopback sin token arranca con una advertencia y sin auth. Genéralo con `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` y guárdalo en un archivo `600`, nunca en git. Ver el [README](../README.md#-autenticación-bearer). |
 | `DEFAULT_NAMESPACE` | `default`                      | Namespace usado cuando el cliente no especifica uno. |
 | `MCP_CORS_ORIGINS`  | _vacío_ (CORS cerrado)         | Orígenes de navegador autorizados, separados por coma (ej. `http://localhost:3000`). Solo hace falta para clientes web. **Nunca uses `*`**: cualquier página que visites podría leer o borrar tus memorias. |
 
@@ -81,6 +82,7 @@ Config:
   · DB_PATH:            /Users/tu-usuario/.agent-memory/memory.db
   · MCP_TRANSPORT:      http
   · MCP_HOST/PORT:      127.0.0.1:8765
+  · MCP_AUTH_TOKEN:     no definido
   · DEFAULT_NAMESPACE:  default
 --------------------------------------------------
 
@@ -97,10 +99,12 @@ Config:
 
 ## Docker (opcional)
 
-Cada release publica una imagen multi-arch en GHCR. Dentro del contenedor el server escucha en `0.0.0.0`, corre como usuario sin privilegios y guarda la base en el volumen `/data`. **Publica el puerto solo en `127.0.0.1`** para no exponerlo a tu red:
+Cada release publica una imagen multi-arch en GHCR. Dentro del contenedor el server escucha en `0.0.0.0`, corre como usuario sin privilegios y guarda la base en el volumen `/data`. Como `0.0.0.0` no es loopback, **el contenedor exige `MCP_AUTH_TOKEN`** (mínimo 32 caracteres) y sale con código 1 si falta. **Publica además el puerto solo en `127.0.0.1`** para no exponerlo a tu red:
 
 ```bash
+export MCP_AUTH_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"   # guárdalo en tu gestor de secretos
 docker run -d --name mcp-memory \
+  -e MCP_AUTH_TOKEN \
   -p 127.0.0.1:8765:8765 \
   -v mcp-memory-data:/data \
   ghcr.io/germaniu/mcp-memory:latest
@@ -123,7 +127,7 @@ En modo stdio el cliente lanza el contenedor en cada sesión (sin `-p`: no abre 
 
 ## Healthcheck
 
-El server expone `GET /health` (sin prefijo `/mcp`):
+El server expone `GET /health` (sin prefijo `/mcp`). Es la única ruta que **no** pide bearer: solo devuelve el estado y un booleano de la base, nunca datos de memorias, y así el `HEALTHCHECK` de Docker y los monitores funcionan sin token. Cualquier otro método sobre `/health` sí exige el bearer.
 
 ```bash
 curl http://localhost:8765/health

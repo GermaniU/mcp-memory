@@ -134,9 +134,20 @@ jobs:
 
       - name: Smoke test del contenedor (healthcheck + usuario sin privilegios)
         run: |
-          docker run -d --name mcp-memory -p 127.0.0.1:8765:8765 mcp-memory:ci
+          MCP_AUTH_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          echo "::add-mask::$MCP_AUTH_TOKEN"
+          export MCP_AUTH_TOKEN
+          # Sin MCP_AUTH_TOKEN el contenedor (MCP_HOST=0.0.0.0) debe negarse a arrancar.
+          if docker run --rm mcp-memory:ci; then
+            echo "el contenedor arrancó sin MCP_AUTH_TOKEN"; exit 1
+          fi
+          docker run -d --name mcp-memory -e MCP_AUTH_TOKEN -p 127.0.0.1:8765:8765 mcp-memory:ci
           for i in $(seq 1 20); do curl -fs localhost:8765/health && break; sleep 1; done
           curl -fs localhost:8765/health
+          # El bearer se exige en /mcp: sin token 401, con token initialize responde 200.
+          INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8765/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$INIT")" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8765/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -H "Authorization: Bearer $MCP_AUTH_TOKEN" -d "$INIT")" = "200"
           test "$(docker exec mcp-memory id -u)" != "0"
           # Neither pip, its vendored certifi nor a transitive certifi (fastmcp pulls
           # one in) may predate the eMudhra fix.
