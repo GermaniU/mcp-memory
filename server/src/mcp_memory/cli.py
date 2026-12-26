@@ -29,6 +29,9 @@ async def run_diagnostics() -> bool:
     print(f"  · DB_PATH:            {settings.db_path}")
     print(f"  · MCP_TRANSPORT:      {settings.mcp_transport}")
     print(f"  · MCP_HOST/PORT:      {settings.mcp_host}:{settings.mcp_port}")
+    # Solo informa si hay token; el valor nunca se imprime.
+    token_set = bool(settings.mcp_auth_token.get_secret_value().strip())
+    print(f"  · MCP_AUTH_TOKEN:     {'definido' if token_set else 'no definido'}")
     print(f"  · DEFAULT_NAMESPACE:  {settings.default_namespace}")
     print("--------------------------------------------------")
 
@@ -97,7 +100,8 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Local agent memory over MCP (SQLite + FTS5). Without arguments, starts the "
             "Streamable HTTP server. Configuration comes from env vars / .env "
-            "(DB_PATH, MCP_TRANSPORT, MCP_HOST, MCP_PORT, DEFAULT_NAMESPACE, MCP_CORS_ORIGINS)."
+            "(DB_PATH, MCP_TRANSPORT, MCP_HOST, MCP_PORT, MCP_AUTH_TOKEN, DEFAULT_NAMESPACE, "
+            "MCP_CORS_ORIGINS)."
         ),
     )
     parser.add_argument("--version", "-V", action="version", version=f"%(prog)s {__version__}")

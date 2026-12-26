@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import hmac
+import ipaddress
 import logging
+import sys
 from typing import Any
 
 import anyio
 from fastmcp import FastMCP
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from mcp_memory.shared.config import Settings, get_settings
 from mcp_memory.shared.store import SqliteFtsStore
@@ -22,6 +26,11 @@ from mcp_memory.tools.stats.handler import StatsInput, stats
 from mcp_memory.tools.update.handler import UpdateInput, update
 
 logger = logging.getLogger("mcp_memory")
+
+MIN_AUTH_TOKEN_LEN = 32
+# Única ruta sin bearer: devuelve solo {"status", "db": bool}, nunca datos de memorias.
+# La consultan el HEALTHCHECK del Dockerfile y el smoke de CI, que no llevan el token.
+_OPEN_HEALTH_PATH = "/health"
 
 # Guía que el cliente MCP le pasa al agente al conectarse: cuándo guardar y cómo
 # buscar. Sin esto el agente solo ve descripciones de una línea por tool.
@@ -165,14 +174,96 @@ def build_app(
     return mcp
 
 
+def is_loopback(host: str) -> bool:
+    """True solo para localhost o una IP de loopback; un nombre desconocido no lo es."""
+    host = host.strip().strip("[]")
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _abort(message: str) -> None:
+    print(message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+def load_auth_token(settings: Settings) -> str | None:
+    """Devuelve el bearer configurado o None (solo loopback). Nunca imprime su valor.
+
+    Fail-closed: fuera de loopback sin token, o con un token corto, el proceso sale con 1.
+    """
+    token = settings.mcp_auth_token.get_secret_value().strip()
+    if not token:
+        if not is_loopback(settings.mcp_host):
+            _abort(
+                "MCP_AUTH_TOKEN no está definido y MCP_HOST no es loopback: el server HTTP "
+                "no arranca sin autenticación. Define MCP_AUTH_TOKEN o usa MCP_HOST=127.0.0.1."
+            )
+        return None
+    if len(token) < MIN_AUTH_TOKEN_LEN:
+        _abort(f"MCP_AUTH_TOKEN debe tener al menos {MIN_AUTH_TOKEN_LEN} caracteres.")
+    return token
+
+
+class BearerAuthMiddleware:
+    """ASGI puro: exige `Authorization: Bearer <token>` en toda ruta HTTP.
+
+    No usa BaseHTTPMiddleware para no interferir con las respuestas SSE de MCP. Solo
+    `GET /health` queda abierto (ver `_OPEN_HEALTH_PATH`); `/mcp`, rutas inexistentes y
+    cualquier otro método reciben 401.
+    """
+
+    def __init__(self, app: ASGIApp, token: str) -> None:
+        self.app = app
+        self._token = token.encode("utf-8")
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "lifespan" or (
+            scope["type"] == "http" and (self._is_open_health(scope) or self._authorized(scope))
+        ):
+            await self.app(scope, receive, send)
+            return
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        response = JSONResponse(
+            {"error": "unauthorized"}, status_code=401, headers={"WWW-Authenticate": "Bearer"}
+        )
+        await response(scope, receive, send)
+
+    @staticmethod
+    def _is_open_health(scope: Scope) -> bool:
+        return scope["method"] == "GET" and scope["path"] == _OPEN_HEALTH_PATH
+
+    def _authorized(self, scope: Scope) -> bool:
+        raw = dict(scope["headers"]).get(b"authorization", b"")
+        scheme, _, value = raw.decode("latin-1").partition(" ")
+        return scheme.lower() == "bearer" and hmac.compare_digest(
+            value.encode("utf-8"), self._token
+        )
+
+
 def build_http_app(app: FastMCP, settings: Settings) -> Any:
-    """Starlette app del transporte HTTP, con CORS solo si se configuró.
+    """Starlette app del transporte HTTP: bearer obligatorio y CORS solo si se configuró.
 
     Sin `MCP_CORS_ORIGINS` no se añade CORS: el navegador bloquea que una página
     web lea las respuestas del servidor local (protección contra que un sitio
     cualquiera exporte o borre memorias vía `fetch` a localhost).
+    El bearer se añade antes que CORS: CORS queda por fuera y resuelve el preflight
+    (que no lleva Authorization) antes de que la auth lo rechace.
     """
+    token = load_auth_token(settings)
     http_app = app.http_app()
+    if token:
+        http_app.add_middleware(BearerAuthMiddleware, token=token)
+    else:
+        logger.warning(
+            "MCP_AUTH_TOKEN no está definido: el server HTTP corre sin autenticación "
+            "(solo se permite en loopback)."
+        )
     origins = settings.cors_origin_list()
     if origins:
         from starlette.middleware.cors import CORSMiddleware
@@ -212,6 +303,8 @@ def main(transport: str | None = None) -> None:
     settings = get_settings()
     if transport is not None:
         settings.mcp_transport = transport
+    if settings.mcp_transport == "http":
+        load_auth_token(settings)  # fail-closed antes de abrir la base o el puerto
     anyio.run(_serve, settings)
 
 

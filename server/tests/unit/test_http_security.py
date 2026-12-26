@@ -21,7 +21,7 @@ class _NoopStore:
 
 
 def _preflight(origin: str, *, cors_origins: str = ""):
-    settings = Settings(db_path=":memory:", mcp_cors_origins=cors_origins)
+    settings = Settings(db_path=":memory:", mcp_host="127.0.0.1", mcp_cors_origins=cors_origins)
     app = build_app(settings=settings, store=_NoopStore())
     # `with` ejecuta el lifespan de la app (lo necesita la ruta MCP).
     with TestClient(build_http_app(app, settings)) as client:
