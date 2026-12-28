@@ -25,7 +25,7 @@ classifiers = [
 dependencies = [
     "fastmcp>=4.2.9",
     "aiosqlite>=0.22.1",
-    "pydantic>=2.14.1",
+    "pydantic>=2.14.4",
     "pydantic-settings>=2.16.1",
 ]
 
